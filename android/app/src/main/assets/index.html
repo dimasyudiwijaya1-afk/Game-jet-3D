@@ -24,6 +24,9 @@ button.on{background:var(--mint);border-color:var(--mint);color:#06221b}
 #fire{right:calc(18px + env(safe-area-inset-right,0px));bottom:calc(20px + env(safe-area-inset-bottom,0px));width:96px;height:96px;background:rgba(255,106,61,.55)}
 #msl{right:calc(124px + env(safe-area-inset-right,0px));bottom:calc(16px + env(safe-area-inset-bottom,0px))}
 #boost{right:calc(30px + env(safe-area-inset-right,0px));bottom:calc(126px + env(safe-area-inset-bottom,0px))}
+#roll{right:calc(124px + env(safe-area-inset-right,0px));bottom:calc(100px + env(safe-area-inset-bottom,0px));width:66px;height:66px;background:rgba(95,242,200,.3)}
+#cobra{right:calc(124px + env(safe-area-inset-right,0px));bottom:calc(174px + env(safe-area-inset-bottom,0px));width:66px;height:66px;background:rgba(95,242,200,.3)}
+#trick{position:fixed;left:50%;transform:translateX(-50%);top:26%;font:italic 900 24px system-ui,sans-serif;color:var(--gold);text-shadow:2px 2px 0 #000;white-space:nowrap;pointer-events:none}
 #camb{right:calc(16px + env(safe-area-inset-right,0px));top:calc(64px + env(safe-area-inset-top,0px));width:56px;height:56px}
 #stick,#knob{position:fixed;border-radius:50%;pointer-events:none}
 #stick{width:120px;height:120px;border:2px solid var(--line);left:calc(28px + env(safe-area-inset-left,0px));bottom:calc(24px + env(safe-area-inset-bottom,0px))}
@@ -51,8 +54,9 @@ p{margin:0;line-height:1.5}
   <div class="hud safe"><div>ARMOR<div class="bar"><i id="hp"></i></div><div id="info"></div></div><div><div id="score">0</div><div class="coin" id="hcoin" style="text-align:right"></div></div></div>
   <button id="pause">JEDA</button>
   <div id="stick"></div><div id="knob"></div>
-  <button class="act" id="camb">KAMERA</button><button class="act" id="boost">BOOST</button><button class="act" id="msl">RUDAL</button><button class="act" id="fire">TEMBAK</button>
+  <button class="act" id="roll">PUTAR</button><button class="act" id="cobra">KOBRA</button><button class="act" id="camb">KAMERA</button><button class="act" id="boost">BOOST</button><button class="act" id="msl">RUDAL</button><button class="act" id="fire">TEMBAK</button>
   <div id="tip" hidden></div>
+  <div id="trick" hidden></div>
 </div>
 <div class="screen" id="menu">
   <h1>JET SENJA</h1>
@@ -73,7 +77,7 @@ p{margin:0;line-height:1.5}
 <div class="screen" id="set" hidden>
   <h2>Pengaturan</h2>
   <button id="osnd"></button><button id="omus"></button><button id="osens"></button><button id="oinv"></button><button id="ocam"></button>
-  <p>Keyboard: panah/WASD, Spasi tembak, M rudal, Shift boost, C kamera, P jeda.</p>
+  <p>Keyboard: panah/WASD, Spasi tembak, M rudal, Shift boost, Q/E putar, V kobra, C kamera, P jeda.</p>
   <button class="back">KEMBALI</button>
 </div>
 <div class="screen" id="paused" hidden><h2>Jeda</h2><button class="main" id="resume">LANJUT</button><button id="quit">KE MENU</button></div>
@@ -465,14 +469,14 @@ const myJet=()=>JETS.find(j=>j.id===save.sel)||JETS[0];
 /* ===== keadaan ===== */
 let G,state='menu',shopI=0,clock=0;
 function reset(tut=false){buildWorld();const j=myJet();
-  G={x:0,y:55,z:40,yaw:0,pit:0,bank:0,turn:0,spd:44,vx:0,vy:0,ix:0,iy:0,hp:j.hp,max:j.hp,score:0,coins:0,kills:0,t:0,cd:0,mcd:0,inv:0,shake:0,warn:0,puff:0,boost:false,side:1,
+  G={x:0,y:55,z:40,yaw:0,pit:0,bank:0,turn:0,spd:44,vx:0,vy:0,ix:0,iy:0,hp:j.hp,max:j.hp,score:0,coins:0,kills:0,t:0,cd:0,mcd:0,inv:0,shake:0,warn:0,puff:0,boost:false,side:1,rr:0,spin:0,loop:0,invT:0,ct:0,cob:0,cool:0,tt:0,
     shots:[],foes:[],eshots:[],fx:[],rings:[],coinsL:[],nf:4,nr:2,nc:.3,d:DIFF[save.diff],jet:j,tut:tut?{i:0,n:0}:null};
-  ensureChunks(G.x,G.z,99);cam.yaw=cam.pit=cam.roll=0;cam.d=15.5}
-const cam={yaw:0,pit:0,roll:0,d:15.5,fov:1.05};
+  ensureChunks(G.x,G.z,99);cam.yaw=cam.pit=cam.roll=cam.flip=0;cam.d=15.5}
+const cam={yaw:0,pit:0,roll:0,flip:0,d:15.5,fov:1.05};
 reset();
 
 /* ===== kontrol ===== */
-const key={},btn={fire:0,boost:0,msl:0};
+const key={},btn={fire:0,boost:0,msl:0,roll:0,cobra:0};
 let sx=0,sy=0,pid=null,ox=0,oy=0;
 addEventListener('keydown',e=>{key[e.code]=1;if(state==='play'&&/Arrow|Space/.test(e.code))e.preventDefault();if(e.repeat)return;if(e.code==='KeyC'&&state==='play')toggleCam();if(e.code==='KeyP'||e.code==='Escape')window.onBack()});
 addEventListener('keyup',e=>key[e.code]=0);
@@ -492,7 +496,7 @@ function show(s){state=s;for(const id of SCREENS)$(id).hidden=id!==s;$('ui').hid
   $('mcoin').textContent=`Koin ${save.coins} · Rekor ${DIFF[save.diff].name}: ${save.best[save.diff]}`;
   [...$('diffs').children].forEach(b=>b.className=+b.dataset.d===save.diff?'on':'');$('dinfo').textContent=DIFF[save.diff].info;
   if(s==='shop')shopUI();if(s==='set')setUI();if(s==='play')knob(0,0)}
-function start(tut){audioStart();SFX.ui();reset(tut);show('play')}
+function start(tut){audioStart();SFX.ui();reset(tut);$('trick').hidden=true;show('play')}
 function shopUI(){const j=JETS[shopI],own=save.owned.includes(j.id);$('jname').textContent=j.name;$('jdesc').textContent=j.desc;$('scoin').textContent=`Koin ${save.coins}`;
   $('stats').innerHTML=[['Armor',j.hp/170],['Kecepatan',j.spd/1.18],['Kelincahan',j.agi/1.2],['Meriam',j.gun/1.5],['Rudal',1.4/j.msl]].map(([n,v])=>`<div class="stat"><span>${n}</span><span><i style="width:${v*100}%"></i></span></div>`).join('');
   [...$('paints').children].forEach((b,i)=>b.setAttribute('aria-pressed',i===colorOf(j)));$('pname').textContent='Warna: '+PAINTS[colorOf(j)].name;
@@ -525,7 +529,15 @@ const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z);
 const toward=(a,b)=>{const d=[b.x-a.x,b.y-a.y,b.z-a.z],l=Math.hypot(...d)||1;return d.map(v=>v/l)};
 /* jarak titik c ke lintasan a->b (agar peluru cepat tidak menembus) */
 function segDist(a,b,c){const dx=b.x-a.x,dy=b.y-a.y,dz=b.z-a.z,t=clamp(((c.x-a.x)*dx+(c.y-a.y)*dy+(c.z-a.z)*dz)/(dx*dx+dy*dy+dz*dz||1),0,1);return Math.hypot(a.x+dx*t-c.x,a.y+dy*t-c.y,a.z+dz*t-c.z)}
-const cockpitEye=()=>tp(model(G.x,G.y,G.z,G.yaw,G.pit,0),0,.75,-.5);
+const cockpitEye=()=>tp(model(G.x,G.y,G.z,G.yaw,G.pit+G.cob,G.bank*.6+G.rr),0,.75,-.5);
+/* ===== freestyle ===== */
+const wrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
+const inverted=()=>Math.cos(G.pit)<0;
+/* arah jalan sebenarnya di peta (saat terbalik, arahnya berlawanan dengan yaw) */
+const heading=()=>inverted()?G.yaw+Math.PI:G.yaw;
+/* tulis ulang sikap yang sama persis sebagai "tegak + guling 180°", supaya jet bisa membalik badan dengan mulus */
+function flip(){G.yaw+=Math.PI;G.pit=wrap(Math.PI-G.pit);G.rr=wrap(G.rr+Math.PI);cam.yaw+=Math.PI;cam.pit=wrap(Math.PI-cam.pit);cam.flip=wrap(cam.flip+Math.PI)}
+function trick(name,pts){if(G.tut)G.tut.trick=true;else{G.score+=pts;name+=` +${pts}`}$('trick').textContent=name;$('trick').hidden=false;G.tt=1.4}
 function bank(){persist()}
 function earn(n){const v=Math.round(n*G.d.coin);G.coins+=v;save.coins+=v}
 function boom(x,y,z,n=16){for(let i=0;i<n&&G.fx.length<260;i++)G.fx.push({x,y,z,vx:(Math.random()-.5)*30,vy:(Math.random()-.5)*30,vz:(Math.random()-.5)*30,l:.7,s:i%3===0?1:0});SFX.boom()}
@@ -554,10 +566,10 @@ function crashStep(dt){const c=G.crash;c.t+=dt;const sdt=dt*(c.t<1?.45:1);ensure
 /* ===== musuh ===== */
 const AI=[{turn:.65,count:2,spd:32,spread:7},{turn:.9,count:3,spd:36,spread:5.5},{turn:1.15,count:4,spd:41,spread:1.5}];
 const foeAt=(x,y,z,yaw=0)=>({x,y,z,yaw,pit:0,bank:0,spd:36,cd:1.5+Math.random(),hp:G.d.ehp,evade:0,side:Math.random()<.5?-1:1,flash:0});
-function spawnFoe(){const a=G.yaw+(Math.random()-.5)*1.9,f=fwd(a),d=170+Math.random()*70,y=clamp(G.y+(Math.random()-.5)*30,28,130);G.foes.push(foeAt(G.x+f[0]*d,y,G.z+f[2]*d,a+Math.PI))}
+function spawnFoe(){const a=heading()+(Math.random()-.5)*1.9,f=fwd(a),d=170+Math.random()*70,y=clamp(G.y+(Math.random()-.5)*30,28,130);G.foes.push(foeAt(G.x+f[0]*d,y,G.z+f[2]*d,a+Math.PI))}
 function foeAI(f,dt){const ai=AI[save.diff],d=dist(f,G),to=toward(f,G);f.cd-=dt;f.flash-=dt;
-  if(f.hold){const n=fwd(G.yaw),k=Math.min(1,dt*2.5),tx=G.x+n[0]*75+Math.cos(G.yaw)*f.ox,tz=G.z+n[2]*75-Math.sin(G.yaw)*f.ox,ty=clamp(G.y+f.oy,8,150);
-    f.x+=(tx-f.x)*k;f.y+=(ty-f.y)*k;f.z+=(tz-f.z)*k;f.yaw=G.yaw;return}
+  if(f.hold){const h=heading(),n=fwd(h),k=Math.min(1,dt*2.5),tx=G.x+n[0]*75+Math.cos(h)*f.ox,tz=G.z+n[2]*75-Math.sin(h)*f.ox,ty=clamp(G.y+f.oy,8,150);
+    f.x+=(tx-f.x)*k;f.y+=(ty-f.y)*k;f.z+=(tz-f.z)*k;f.yaw=h;return}
   if(d<40&&f.evade<=0)f.evade=2.6;f.evade-=dt;
   let yaw=Math.atan2(-to[0],-to[2]),pit=Math.asin(clamp(to[1]));
   if(f.evade>0){yaw+=Math.PI*.75*f.side;pit=.25}
@@ -579,13 +591,14 @@ const STEPS=[
   ['Tekan RUDAL. Rudal mengejar musuh sendiri.',t=>G.kills>=2],
   ['Terbang melewati koin emas. Ambil 3 koin.',t=>t.coins>=3],
   ['Tekan KAMERA untuk masuk ke kabin (atau keluar).',t=>t.cam],
-  ['Sekarang tahan BOOST untuk melesat.',t=>t.b>1.5]];
+  ['Sekarang tahan BOOST untuk melesat.',t=>t.b>1.5],
+  ['Freestyle: tekan PUTAR atau KOBRA, atau dorong stik mentok ke atas sampai jet berputar penuh.',t=>t.trick]];
 function tutorial(dt){const t=G.tut,[text,done]=STEPS[t.i];
   t.n+=Math.abs(G.ix)+Math.abs(G.iy)>.5?dt:0;t.b=(t.b||0)+(G.boost?dt:0);
   $('tip').textContent=`Tutorial ${t.i+1}/${STEPS.length}: ${text}`;
-  if((t.i===1||t.i===2)&&!G.foes.length){const n=fwd(G.yaw),f=foeAt(G.x+n[0]*130,G.y,G.z+n[2]*130);f.hold=1;f.hp=2;f.ox=(Math.random()-.5)*16;f.oy=Math.random()*5-1;G.foes.push(f)}
-  if(t.i===3){const n=fwd(G.yaw);if(!G.coinsL.some(c=>(c.x-G.x)*n[0]+(c.z-G.z)*n[2]>0)){G.coinsL=[];coinLine(5,G.yaw,70,G.y,10)}}
-  if(done(t)){SFX.ring();t.i++;t.cam=false;t.b=0;t.coins=0;
+  if((t.i===1||t.i===2)&&!G.foes.length){const n=fwd(heading()),f=foeAt(G.x+n[0]*130,G.y,G.z+n[2]*130);f.hold=1;f.hp=2;f.ox=(Math.random()-.5)*16;f.oy=Math.random()*5-1;G.foes.push(f)}
+  if(t.i===3){const n=fwd(heading());if(!G.coinsL.some(c=>(c.x-G.x)*n[0]+(c.z-G.z)*n[2]>0)){G.coinsL=[];coinLine(5,heading(),70,G.y,10)}}
+  if(done(t)){SFX.ring();t.i++;t.cam=false;t.b=0;t.coins=0;t.trick=false;
     if(t.i>=STEPS.length){const first=!save.tut;save.tut=true;if(first)save.coins+=100;persist();
       $('otitle').textContent='Siap tempur!';$('omsg').textContent=first?'Tutorial selesai. Bonus 100 koin.':'Tutorial selesai.';show('over')}}}
 
@@ -594,33 +607,50 @@ function update(dt){
   G.t+=dt;if(!G.tut)G.score+=dt*(G.boost?14:6);G.cd-=dt;G.mcd-=dt;G.inv-=dt;G.shake=Math.max(0,G.shake-dt);
   const ix=clamp(sx*save.sens+((key.ArrowRight||key.KeyD)?1:0)-((key.ArrowLeft||key.KeyA)?1:0));
   const iy=clamp((-sy*save.sens+((key.ArrowUp||key.KeyW)?1:0)-((key.ArrowDown||key.KeyS)?1:0))*(save.inv?-1:1));
-  /* terbang bebas */
-  G.ix=ix;G.iy=iy;G.turn+=(ix-G.turn)*Math.min(1,dt*5*j.agi);G.yaw-=G.turn*1.25*j.agi*dt;
-  G.pit+=(iy*.7-G.pit)*Math.min(1,dt*3*j.agi);G.bank+=(-G.turn*.75-G.bank)*Math.min(1,dt*6);
-  G.spd+=((G.boost?92:44)*j.spd-G.spd)*Math.min(1,dt*2);
-  const prev={x:G.x,y:G.y,z:G.z},n=fwd(G.yaw,G.pit);G.x+=n[0]*G.spd*dt;G.y+=n[1]*G.spd*dt;G.z+=n[2]*G.spd*dt;
-  if(G.y>165){G.y=165;G.pit=Math.min(G.pit,0)}
+  /* terbang bebas. Stik didorong mentok = sudut naik/turun tidak dibatasi (loop, terbang terbalik) */
+  const raw=clamp(-sy+((key.ArrowUp||key.KeyW)?1:0)-((key.ArrowDown||key.KeyS)?1:0))*(save.inv?-1:1),looping=Math.abs(raw)>.92,inv=inverted();
+  G.ix=ix;G.iy=iy;G.turn+=(ix-G.turn)*Math.min(1,dt*5*j.agi);G.yaw-=G.turn*1.25*j.agi*dt*(inv?-1:1);
+  if(looping){const d=Math.sign(raw)*1.8*j.agi*dt;G.pit=wrap(G.pit+d);G.loop+=d;G.invT=0;if(Math.abs(G.loop)>=Math.PI*2){G.loop=0;trick('LOOP',150)}}
+  else{const base=inv?(G.pit<0?-Math.PI:Math.PI):0;G.pit=wrap(G.pit+wrap(base+iy*.75-G.pit)*Math.min(1,dt*3*j.agi));
+    if(!inv){G.loop=0;G.invT=0}
+    else if(Math.abs(iy)>.25)G.invT=0;
+    else if((G.invT+=dt)>1.5){if(Math.abs(G.loop)>2.4)trick('IMMELMANN',100);flip();G.invT=G.loop=0}}
+  G.bank+=(-G.turn*.75-G.bank)*Math.min(1,dt*6);
+  /* putar di udara: satu putaran penuh, tahan untuk terus berputar; peluru musuh luput */
+  if((btn.roll||key.KeyQ||key.KeyE)&&!G.spin){G.spin=(key.KeyQ?1:key.KeyE?-1:ix<-.25?1:-1)*Math.PI*2;hiss(.6,.3,400,2600,'bandpass')}
+  if(G.spin){const st=Math.sign(G.spin)*Math.min(Math.abs(G.spin),7.5*dt),side=-Math.sign(G.spin)*14*dt;G.rr=wrap(G.rr+st);G.spin-=st;G.x+=Math.cos(G.yaw)*side;G.z-=Math.sin(G.yaw)*side;
+    if(Math.abs(G.spin)<.001){G.spin=0;trick('PUTARAN UDARA',60)}}
+  else G.rr=wrap(G.rr-clamp(G.rr,-3.2*dt,3.2*dt));
+  /* kobra: hidung mendongak lewat tegak sambil mengerem, lalu kembali */
+  G.cool-=dt;if((btn.cobra||key.KeyV)&&G.cool<=0&&!G.ct){G.ct=.001;G.cool=3.5;hiss(1.4,.35,1800,200,'bandpass')}
+  if(G.ct){G.ct+=dt;const p=G.ct/2.2;if(p>=1){G.ct=G.cob=0;trick('KOBRA',80)}else G.cob=1.85*Math.pow(Math.sin(Math.PI*p),1.3)}
+  if(G.tt>0&&(G.tt-=dt)<=0)$('trick').hidden=true;
+  G.spd+=((G.boost?92:44)*j.spd*(1-G.cob*.35)-G.spd)*Math.min(1,dt*(G.ct?4:2));
+  const prev={x:G.x,y:G.y,z:G.z},n=fwd(G.yaw,G.pit),nose=fwd(G.yaw,G.pit+G.cob);G.x+=n[0]*G.spd*dt;G.y+=n[1]*G.spd*dt;G.z+=n[2]*G.spd*dt;
+  /* batas ketinggian */
+  if(G.y>200&&!looping&&Math.sin(G.pit)>0)G.pit=wrap(G.pit+wrap((inverted()?Math.PI:0)-G.pit)*Math.min(1,dt*4));
+  if(G.y>235)G.y=235;
   ensureChunks(G.x,G.z);
   /* tabrakan tanah dan gedung */
-  if(G.y<2.6){G.y=2.6;G.pit=.45;hurt(18)}
+  if(G.y<2.6){if(inverted())flip();G.y=2.6;G.pit=.45;G.rr=G.spin=G.ct=G.cob=G.loop=0;hurt(18)}
   const b=hitBox(G.x,G.y,G.z,1.3);
-  if(b){const top=b[4]+1.3-G.y,l=G.x-(b[0]-1.3),r=b[1]+1.3-G.x,f=G.z-(b[2]-1.3),k=b[3]+1.3-G.z,m=Math.min(top,l,r,f,k);
+  if(b){if(inverted())flip();const top=b[4]+1.3-G.y,l=G.x-(b[0]-1.3),r=b[1]+1.3-G.x,f=G.z-(b[2]-1.3),k=b[3]+1.3-G.z,m=Math.min(top,l,r,f,k);
     if(m===top){G.y+=top;G.pit=Math.max(G.pit,.3)}else if(m===l||m===r){G.x+=m===l?-l:r;G.yaw=-G.yaw}else{G.z+=m===f?-f:k;G.yaw=Math.PI-G.yaw}
     boom(G.x,G.y,G.z,8);hurt(22)}
   if(state!=='play')return;
-  G.vx=G.turn*26;G.vy=G.pit*28;
-  const M=model(G.x,G.y,G.z,G.yaw,G.pit,G.bank),base=save.cam?cockpitEye():G;
+  G.vx=G.turn*26;G.vy=Math.sin(G.pit)*22;
+  const M=model(G.x,G.y,G.z,G.yaw,G.pit+G.cob,G.bank+G.rr),base=save.cam?cockpitEye():G;
   /* meriam: ke titik bidik, dibantu di mode mudah */
-  if((btn.fire||key.Space)&&G.cd<=0){G.cd=.13/j.gun;G.side*=-1;const s=tp(M,G.side*1.3,-.3,-1.5);let aim=add(base,n,110),best=.2;
-    for(const f of G.foes){const d=dist(f,base);if(d>240)continue;const to=toward(base,f),ang=Math.acos(clamp(to[0]*n[0]+to[1]*n[1]+to[2]*n[2]));
-      if(ang<best){best=ang;const a=G.d.assist,q=f.hold?f:add(f,fwd(f.yaw,f.pit),f.spd*d/280),t=add(base,n,d);aim={x:t.x+(q.x-t.x)*a,y:t.y+(q.y-t.y)*a,z:t.z+(q.z-t.z)*a}}}
+  if((btn.fire||key.Space)&&G.cd<=0){G.cd=.13/j.gun;G.side*=-1;const s=tp(M,G.side*1.3,-.3,-1.5);let aim=add(base,nose,110),best=.2;
+    for(const f of G.foes){const d=dist(f,base);if(d>240)continue;const to=toward(base,f),ang=Math.acos(clamp(to[0]*nose[0]+to[1]*nose[1]+to[2]*nose[2]));
+      if(ang<best){best=ang;const a=G.d.assist,q=f.hold?f:add(f,fwd(f.yaw,f.pit),f.spd*d/280),t=add(base,nose,d);aim={x:t.x+(q.x-t.x)*a,y:t.y+(q.y-t.y)*a,z:t.z+(q.z-t.z)*a}}}
     s.v=toward(s,aim);s.life=1.1;G.shots.push(s);SFX.gun()}
-  let bestA=.6;G.lock=null;for(const f of G.foes){if(dist(f,G)>270)continue;const to=toward(G,f),ang=Math.acos(clamp(to[0]*n[0]+to[1]*n[1]+to[2]*n[2]));if(ang<bestA){bestA=ang;G.lock=f}}
-  if((btn.msl||key.KeyM)&&G.mcd<=0){if(G.lock){G.mcd=j.msl;G.side*=-1;const s=tp(M,G.side*2.4,-.3,0);s.v=n.slice();s.t=G.lock;s.spd=G.spd+20;s.life=4.5;G.shots.push(s);SFX.msl()}else if(G.mcd<=-.4){G.mcd=0;SFX.no()}}
+  let bestA=.6;G.lock=null;for(const f of G.foes){if(dist(f,G)>270)continue;const to=toward(G,f),ang=Math.acos(clamp(to[0]*nose[0]+to[1]*nose[1]+to[2]*nose[2]));if(ang<bestA){bestA=ang;G.lock=f}}
+  if((btn.msl||key.KeyM)&&G.mcd<=0){if(G.lock){G.mcd=j.msl;G.side*=-1;const s=tp(M,G.side*2.4,-.3,0);s.v=nose.slice();s.t=G.lock;s.spd=G.spd+20;s.life=4.5;G.shots.push(s);SFX.msl()}else if(G.mcd<=-.4){G.mcd=0;SFX.no()}}
   if(G.tut)tutorial(dt);else{
     if((G.nf-=dt)<=0){G.nf=3*G.d.spawn;if(G.foes.length<AI[save.diff].count+Math.floor(Math.min(G.t,160)/80))spawnFoe()}
-    if((G.nr-=dt)<=0){G.nr=6;if(G.rings.length<2){const a=G.yaw+(Math.random()-.5)*.7,f=fwd(a),x=G.x+f[0]*200,z=G.z+f[2]*200,y=clamp(G.y+(Math.random()-.5)*20,18,115);G.rings.push({x,y:freeY(x,y,z,5),z,yaw:a})}}
-    if((G.nc-=dt)<=0){G.nc=2.6;if(G.coinsL.length<36)coinLine(6,G.yaw+(Math.random()-.5)*.9,110+Math.random()*80,clamp(G.y+(Math.random()-.5)*24,9,120))}}
+    if((G.nr-=dt)<=0){G.nr=6;if(G.rings.length<2){const a=heading()+(Math.random()-.5)*.7,f=fwd(a),x=G.x+f[0]*200,z=G.z+f[2]*200,y=clamp(G.y+(Math.random()-.5)*20,18,115);G.rings.push({x,y:freeY(x,y,z,5),z,yaw:a})}}
+    if((G.nc-=dt)<=0){G.nc=2.6;if(G.coinsL.length<36)coinLine(6,heading()+(Math.random()-.5)*.9,110+Math.random()*80,clamp(G.y+(Math.random()-.5)*24,9,120))}}
   if(state!=='play')return;
   for(const s of G.shots){const p={x:s.x,y:s.y,z:s.z};s.life-=dt;if(s.life<0){s.dead=1;continue}
     if(s.t){s.spd=Math.min(200,s.spd+170*dt);if(!s.t.dead){const to=toward(s,s.t),k=Math.min(1,dt*7);for(let i=0;i<3;i++)s.v[i]+=(to[i]-s.v[i])*k}
@@ -630,7 +660,7 @@ function update(dt){
     if(!s.dead&&(s.y<0||hitBox(s.x,s.y,s.z,.2))){s.dead=1;if(s.t)boom(s.x,s.y,s.z,14);else G.fx.push({x:s.x,y:s.y,z:s.z,vx:0,vy:2,vz:0,l:.3,s:1})}}
   for(const f of G.foes)if(!f.dead)foeAI(f,dt);
   for(const e of G.eshots){const p={x:e.x,y:e.y,z:e.z};e.life-=dt;e.x+=e.v[0]*120*dt;e.y+=e.v[1]*120*dt;e.z+=e.v[2]*120*dt;
-    if(segDist(p,e,G)<2.3){e.dead=1;hurt(10)}else if(e.life<0||hitBox(e.x,e.y,e.z,.2))e.dead=1}
+    if(!G.spin&&segDist(p,e,G)<2.3){e.dead=1;hurt(10)}else if(e.life<0||hitBox(e.x,e.y,e.z,.2))e.dead=1}
   const far=o=>Math.hypot(o.x-G.x,o.z-G.z)>430;
   for(const r of G.rings){if(segDist(prev,G,r)<4.6){r.dead=1;G.score+=250;earn(15);G.hp=Math.min(G.max,G.hp+20);SFX.ring()}else if(far(r))r.dead=1}
   for(const c of G.coinsL){if(segDist(prev,G,c)<4.4){c.dead=1;G.score+=20;if(G.tut)G.tut.coins=(G.tut.coins||0)+1;else earn(5);SFX.coin()}else if(far(c))c.dead=1}
@@ -745,11 +775,11 @@ function paintScreens(){const c=sc,GR='#6dffb0';c.setTransform(.5,0,0,.5,0,0);c.
   c.fillStyle='#03150d';c.fillRect(0,0,768,256);c.save();c.beginPath();c.rect(0,0,256,256);c.clip();c.strokeStyle='#1f7a50';c.lineWidth=2;
   for(const k of [.33,.66,.95]){c.beginPath();c.arc(128,226,200*k,Math.PI,0);c.stroke()}
   const sw=Math.PI*(1+(clock*.7%1));c.strokeStyle=GR;c.beginPath();c.moveTo(128,226);c.lineTo(128+Math.cos(sw)*200,226+Math.sin(sw)*200);c.stroke();
-  const n=fwd(G.yaw),dot=(o,col,k)=>{const dx=o.x-G.x,dz=o.z-G.z,ry=dx*n[0]+dz*n[2];if(ry<-20)return;c.fillStyle=col;c.fillRect(128+(dx*Math.cos(G.yaw)-dz*Math.sin(G.yaw))/240*200-k/2,226-ry/240*200-k/2,k,k)};
+  const h=heading(),n=fwd(h),dot=(o,col,k)=>{const dx=o.x-G.x,dz=o.z-G.z,ry=dx*n[0]+dz*n[2];if(ry<-20)return;c.fillStyle=col;c.fillRect(128+(dx*Math.cos(h)-dz*Math.sin(h))/240*200-k/2,226-ry/240*200-k/2,k,k)};
   G.foes.forEach(o=>dot(o,'#ff5a5a',13));G.rings.forEach(o=>dot(o,'#5ff2c8',11));G.coinsL.forEach(o=>dot(o,'#ffc838',7));
   poly(c,[[128,208],[116,234],[140,234]],'#fff');c.fillStyle=GR;c.font='700 22px monospace';c.textAlign='left';c.fillText('RADAR',10,28);c.restore();
   /* horizon buatan */
-  c.save();c.beginPath();c.rect(256,0,256,256);c.clip();c.translate(384,128);c.rotate(-cam.roll*3);const off=G.vy*3.6;
+  c.save();c.beginPath();c.rect(256,0,256,256);c.clip();c.translate(384,128);c.rotate(-(cam.roll*3+G.rr+(inverted()?Math.PI:0)));const off=G.vy*3.6;
   c.fillStyle='#2f78c4';c.fillRect(-300,-300,600,300+off);c.fillStyle='#7a5230';c.fillRect(-300,off,600,300);c.strokeStyle='#fff';c.lineWidth=3;c.beginPath();c.moveTo(-300,off);c.lineTo(300,off);
   for(const k of [-70,-35,35,70]){c.moveTo(-34,off+k);c.lineTo(34,off+k)}c.stroke();c.restore();
   c.strokeStyle='#ffc838';c.lineWidth=7;c.beginPath();c.moveTo(312,128);c.lineTo(358,128);c.lineTo(384,146);c.lineTo(410,128);c.lineTo(456,128);c.stroke();
@@ -800,7 +830,7 @@ function renderGlass(VPM){gl.useProgram(SCR.p);gl.uniformMatrix4fv(SCR.u.VPM,fal
 const cp=$('cp'),x2=cp.getContext('2d');
 let cpW=0,cpH=0,cpD=1;
 function fitOverlay(){const d=Math.min(devicePixelRatio||1,1.25),W=innerWidth,H=innerHeight;if(W!==cpW||H!==cpH||d!==cpD){cpW=W;cpH=H;cpD=d;cp.width=W*d;cp.height=H*d}x2.setTransform(d,0,0,d,0,0);x2.clearRect(0,0,W,H)}
-function drawHUD(VPM){const c=x2,W=cpW,H=cpH,roll=-cam.roll,G_='#7dffb8';
+function drawHUD(VPM){const c=x2,W=cpW,H=cpH,roll=-(cam.roll+G.rr),G_='#7dffb8';
   /* asap di luar kanopi (hanya di atas dasbor) */
   c.save();c.beginPath();c.rect(0,0,W,H*.64);c.clip();drawPuffs(c);
   if(G.hp<G.max*.35){for(let i=0;i<9;i++){const p=(clock*.55+i/9)%1,side=i%2?1:-1,px=W/2+side*W*(.1+p*.42),py=H*.55-p*H*.45+Math.sin(i*7)*20,rad=14+p*46;
@@ -809,7 +839,7 @@ function drawHUD(VPM){const c=x2,W=cpW,H=cpH,roll=-cam.roll,G_='#7dffb8';
   const q=[[-.272,.23,-1.06],[.272,.23,-1.06],[.3,-.172,-1.035],[-.3,-.172,-1.035]].map(p=>project(VPM,{x:p[0],y:p[1],z:p[2]}));
   if(q.some(p=>!p))return;
   const gx=(q[0][0]+q[1][0]+q[2][0]+q[3][0])/4,gy=(q[0][1]+q[2][1])/2,gw=q[1][0]-q[0][0],gh=q[3][1]-q[0][1];
-  const aim=project(lastVP,add(cockpitEye(),fwd(G.yaw,G.pit),110))||[W/2,H/2],ax=aim[0],ay=aim[1],f=Math.max(9,gh*.075);
+  const aim=project(lastVP,add(cockpitEye(),fwd(G.yaw,G.pit+G.cob),110))||[W/2,H/2],ax=aim[0],ay=aim[1],f=Math.max(9,gh*.075);
   c.save();c.beginPath();q.forEach((p,i)=>i?c.lineTo(...p):c.moveTo(...p));c.closePath();c.clip();
   c.strokeStyle=c.fillStyle=G_;c.lineWidth=1.6;c.font=`700 ${f}px monospace`;c.textAlign='center';
   c.save();c.translate(ax,ay);c.rotate(roll*2);for(let p=-2;p<=2;p++){if(!p)continue;const py=p*gh*.2+G.vy*gh*.008;c.beginPath();c.moveTo(-gw*.2,py);c.lineTo(-gw*.08,py);c.moveTo(gw*.08,py);c.lineTo(gw*.2,py);c.stroke();c.fillText(-p*10,gw*.25,py+f*.35)}c.restore();
@@ -832,7 +862,7 @@ function drawPuffs(c){const VP=lastVP,k=cpH/2/Math.tan(cam.fov/2);
   c.globalAlpha=1}
 
 /* peta mini: arah depan jet selalu ke atas */
-function drawMap(){const c=x2,R=Math.min(50,cpH*.13),mx=$('info').getBoundingClientRect().left+R,my=66+R,s=R/230,f=fwd(G.yaw),rx=Math.cos(G.yaw),rz=-Math.sin(G.yaw);
+function drawMap(){const c=x2,R=Math.min(50,cpH*.13),mx=$('info').getBoundingClientRect().left+R,my=66+R,s=R/230,h=heading(),f=fwd(h),rx=Math.cos(h),rz=-Math.sin(h);
   const P=(x,z)=>{const dx=x-G.x,dz=z-G.z;return[mx+(dx*rx+dz*rz)*s,my-(dx*f[0]+dz*f[2])*s]},line=(a,b)=>{c.moveTo(...P(...a));c.lineTo(...P(...b))},dot=(o,col,r)=>{const [x,y]=P(o.x,o.z);c.fillStyle=col;c.beginPath();c.arc(x,y,r,0,7);c.fill()};
   c.save();c.beginPath();c.arc(mx,my,R,0,7);c.fillStyle='rgba(9,18,34,.66)';c.fill();c.clip();
   c.strokeStyle='rgba(200,215,240,.2)';c.lineWidth=1;c.beginPath();for(let k=-4;k<=4;k++){const x=(Math.round(G.x/80)+k)*80,z=(Math.round(G.z/80)+k)*80;line([x,G.z-330],[x,G.z+330]);line([G.x-330,z],[G.x+330,z])}c.stroke();
@@ -841,12 +871,12 @@ function drawMap(){const c=x2,R=Math.min(50,cpH*.13),mx=$('info').getBoundingCli
   G.coinsL.forEach(o=>dot(o,'#ffc838',1.6));G.rings.forEach(o=>dot(o,'#5ff2c8',3));G.foes.forEach(o=>dot(o,'#ff4d4d',3));c.restore();
   c.strokeStyle='rgba(190,215,255,.6)';c.lineWidth=1.5;c.beginPath();c.arc(mx,my,R,0,7);c.stroke();
   c.fillStyle='#fff';c.beginPath();c.moveTo(mx,my-6);c.lineTo(mx+4.5,my+5);c.lineTo(mx,my+2);c.lineTo(mx-4.5,my+5);c.fill();
-  c.font='700 10px system-ui';c.textAlign='center';c.fillText('U',mx-Math.sin(-G.yaw)*(R-7),my-Math.cos(-G.yaw)*(R-7)+3)}
+  c.font='700 10px system-ui';c.textAlign='center';c.fillText('U',mx-Math.sin(-h)*(R-7),my-Math.cos(-h)*(R-7)+3)}
 /* panah di tepi layar menuju musuh yang tidak terlihat */
 function edgeArrows(VP,eye,R){const c=x2;for(const f of G.foes){const p=project(VP,f);if(p&&p[0]>20&&p[0]<cpW-20&&p[1]>20&&p[1]<cpH-20)continue;
   const d=[f.x-eye[0],f.y-eye[1],f.z-eye[2]],a=Math.atan2(d[0]*R[4]+d[1]*R[5]+d[2]*R[6],d[0]*R[0]+d[1]*R[1]+d[2]*R[2]),x=cpW/2+Math.cos(a)*cpW*.34,y=cpH/2-Math.sin(a)*cpH*.3;
   c.save();c.translate(x,y);c.rotate(-a);c.fillStyle='rgba(255,70,60,.9)';c.beginPath();c.moveTo(13,0);c.lineTo(-7,9);c.lineTo(-2,0);c.lineTo(-7,-9);c.fill();c.restore()}
-  if(G.y<12&&G.pit<0&&clock%.6<.4){c.fillStyle='#ff4040';c.textAlign='center';c.font='800 18px monospace';c.fillText('NAIK!',cpW/2,cpH*.3)}}
+  if(G.y<12&&Math.sin(G.pit)<0&&clock%.6<.4){c.fillStyle='#ff4040';c.textAlign='center';c.font='800 18px monospace';c.fillText('NAIK!',cpW/2,cpH*.3)}}
 
 /* ===== loop utama ===== */
 function resize(){const d=Math.min(devicePixelRatio||1,1.35)*quality,w=Math.round(innerWidth*d),h=Math.round(innerHeight*d);if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h;gl.viewport(0,0,w,h)}}
@@ -859,7 +889,7 @@ function frame(now){
   const idle=state==='menu'||state==='shop'||state==='set';if(idle){G.z-=26*dt;ensureChunks(G.x,G.z)}
   const jetI=state==='shop'?shopI:JETS.indexOf(G.jet&&!idle?G.jet:myJet()),J=JETS[jetI];
   const asp=cv.width/cv.height,crash=!idle&&G.crash,cockpit=!idle&&save.cam===1&&state!=='over'&&!crash;
-  let eye,yaw=0,pit=0,roll=0,jx=G.x,jy=G.y,jz=G.z,jyaw=G.yaw,jpit=G.pit,jroll=G.bank;
+  let eye,yaw=0,pit=0,roll=0,jx=G.x,jy=G.y,jz=G.z,jyaw=G.yaw,jpit=G.pit+G.cob,jroll=G.bank+G.rr,tilt=0;
   if(idle){jy=112+Math.sin(clock*1.3)*.3;jroll=Math.sin(clock*.7)*.05;jpit=0;jyaw=0;
     yaw=-.75+Math.sin(clock*.25)*.5;pit=-.22;const R=asp<1?17:state==='shop'?11:10.5,side=state==='shop'?4.3:state==='menu'?-2.6:0;
     eye=[jx+Math.sin(yaw)*R+Math.cos(yaw)*side,jy+R*.23,jz+Math.cos(yaw)*R-Math.sin(yaw)*side];cam.fov=.95}
@@ -871,13 +901,15 @@ function frame(now){
     if(crash.hit!==null){const s=Math.max(0,.8-(crash.t-crash.hit));eye[0]+=(Math.random()-.5)*s;eye[1]+=(Math.random()-.5)*s}}
   else{
     cam.fov+=((asp<1?1.45:G.boost?1.22:cockpit?1.12:1.02)-cam.fov)*Math.min(1,dt*3);
-    const dy=Math.atan2(Math.sin(G.yaw-cam.yaw),Math.cos(G.yaw-cam.yaw));cam.yaw+=dy*Math.min(1,dt*6);cam.pit+=(G.pit*.8-cam.pit)*Math.min(1,dt*4);cam.d+=((G.boost?18.5:15.5)-cam.d)*Math.min(1,dt*2.5);
-    if(cockpit){roll=cam.roll+=(G.bank*.6-cam.roll)*Math.min(1,dt*7);yaw=G.yaw;pit=G.pit;const e=cockpitEye();eye=[e.x,e.y,e.z]}
-    else{roll=cam.roll+=(G.bank*.3-cam.roll)*Math.min(1,dt*4);yaw=cam.yaw;pit=cam.pit-.155;const n=fwd(cam.yaw,cam.pit);
+    const dy=Math.atan2(Math.sin(G.yaw-cam.yaw),Math.cos(G.yaw-cam.yaw));cam.yaw+=dy*Math.min(1,dt*6);cam.pit=wrap(cam.pit+wrap(G.pit-.2*Math.sin(G.pit)-cam.pit)*Math.min(1,dt*5));cam.d+=((G.boost?18.5:15.5)-cam.d)*Math.min(1,dt*2.5);
+    cam.flip=wrap(cam.flip-clamp(cam.flip,-3*dt,3*dt));
+    if(cockpit){cam.roll+=(G.bank*.6-cam.roll)*Math.min(1,dt*7);roll=cam.roll+G.rr;yaw=G.yaw;pit=G.pit+G.cob;const e=cockpitEye();eye=[e.x,e.y,e.z]}
+    else{cam.roll+=(G.bank*.3-cam.roll)*Math.min(1,dt*4);roll=cam.roll+cam.flip;yaw=cam.yaw;pit=cam.pit;tilt=-.155;const C=model(0,0,0,yaw,pit,roll),n=[-C[8],-C[9],-C[10]],up=[C[4],C[5],C[6]];
       /* kamera merapat bila terhalang gedung */
-      for(let k=1;k>.2;k-=.1){eye=[G.x-n[0]*cam.d*k,G.y+(3.7-n[1]*cam.d)*k,G.z-n[2]*cam.d*k];if(eye[1]>1.2&&!hitBox(eye[0],eye[1],eye[2],.8))break}}
+      for(let k=1;k>.2;k-=.1){eye=[G.x+(up[0]*3.7-n[0]*cam.d)*k,G.y+(up[1]*3.7-n[1]*cam.d)*k,G.z+(up[2]*3.7-n[2]*cam.d)*k];if(eye[1]>1.2&&!hitBox(eye[0],eye[1],eye[2],.8))break}
+      if(eye[1]<1.2)eye[1]=1.2}
     if(G.shake>0){eye=[eye[0]+(Math.random()-.5)*G.shake,eye[1]+(Math.random()-.5)*G.shake,eye[2]]}}
-  const R=model(0,0,0,yaw,pit,roll),Vr=[R[0],R[4],R[8],0,R[1],R[5],R[9],0,R[2],R[6],R[10],0,0,0,0,1];
+  const R=mul(model(0,0,0,yaw,pit,roll),model(0,0,0,0,tilt,0)),Vr=[R[0],R[4],R[8],0,R[1],R[5],R[9],0,R[2],R[6],R[10],0,0,0,0,1];
   const tf=Math.tan(cam.fov/2),VP=mul(persp(cam.fov,asp,1,900),mul(Vr,model(-eye[0],-eye[1],-eye[2])));
   gl.depthRange(0,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);
   /* kabin dulu, di lapisan kedalaman terdepan */
@@ -889,9 +921,9 @@ function frame(now){
   gl.uniform1f(u.time,clock);gl.uniform1f(u.scroll,0);gl.uniformMatrix4fv(u.VP,false,VP);
   draw(water,model(eye[0],0,eye[2]),0,1);
   /* hanya petak kota yang ada di depan kamera */
-  const hx=-Math.sin(yaw),hz=-Math.cos(yaw),th=tf*Math.hypot(asp,1),side=115*Math.hypot(1,th),tilt=120*Math.abs(Math.sin(pit)),seen=[];
+  const vy=-R[9],hl=Math.hypot(R[8],R[10])||1,hx=-R[8]/hl,hz=-R[10]/hl,th=tf*Math.hypot(asp,1),side=115*Math.hypot(1,th),tilt2=120*Math.abs(vy),seen=[];
   for(const c of chunks.values()){const dx=(c.i+.5)*CH-eye[0],dz=(c.j+.5)*CH-eye[2],d2=dx*dx+dz*dz,f=dx*hx+dz*hz;
-    if(d2>430*430||(pit>-.6&&(f<-125||Math.abs(dz*hx-dx*hz)>(f+tilt)*th+side)))continue;c.d2=d2;seen.push(c)}
+    if(d2>430*430||(Math.abs(vy)<.55&&(f<-125||Math.abs(dz*hx-dx*hz)>(f+tilt2)*th+side)))continue;c.d2=d2;seen.push(c)}
   seen.sort((a,b)=>a.d2-b.d2);
   for(const c of seen){const M=model(c.i*CH,0,c.j*CH);draw(c.F,M);draw(c.S,M)}
   drawCars(eye,clock);
@@ -924,7 +956,7 @@ function frame(now){
   else if(!cp.hidden){
     fitOverlay();
     if(cockpit){drawHUD(cabVPM);edgeArrows(VP,eye,R)}else{drawMap();edgeArrows(VP,eye,R);drawPuffs(x2);
-      const a=project(VP,add(G,fwd(G.yaw,G.pit),60));if(a){x2.strokeStyle='rgba(255,255,255,.85)';x2.lineWidth=1.5;x2.beginPath();x2.arc(a[0],a[1],11,0,7);x2.moveTo(a[0]-2,a[1]);x2.lineTo(a[0]+2,a[1]);x2.stroke()}}
+      const a=project(VP,add(G,fwd(G.yaw,G.pit+G.cob),60));if(a){x2.strokeStyle='rgba(255,255,255,.85)';x2.lineWidth=1.5;x2.beginPath();x2.arc(a[0],a[1],11,0,7);x2.moveTo(a[0]-2,a[1]);x2.lineTo(a[0]+2,a[1]);x2.stroke()}}
     const t=G.lock&&!G.lock.dead&&project(VP,G.lock);if(t){x2.strokeStyle=G.mcd>0?'#ffc838':'#ff4d4d';x2.lineWidth=2;x2.strokeRect(t[0]-16,t[1]-16,32,32)}}
   audioTick(state==='play',state==='play'&&G.boost);
   if(state==='play'&&(hudT+=dt)>.1){hudT=0;$('hp').style.width=Math.max(0,G.hp/G.max*100)+'%';$('hp').style.background=G.hp<G.max*.3?'var(--hot)':'var(--mint)';
