@@ -341,9 +341,13 @@ function engineBuild(){
 function audioApply(){if(!ac)return;sfxG.gain.value=save.snd?1:0;musG.gain.value=save.mus?.5:0}
 function tone(f,d,type,vol,to,when=0,out=sfxG){if(!ac)return;const o=ac.createOscillator(),g=ac.createGain(),t=ac.currentTime+when;o.type=type;o.frequency.setValueAtTime(f,t);o.frequency.exponentialRampToValueAtTime(Math.max(20,to||f),t+d);g.gain.setValueAtTime(vol,t);g.gain.exponentialRampToValueAtTime(.001,t+d);o.connect(g).connect(out);o.start(t);o.stop(t+d)}
 function hiss(d,vol,f0,f1,type='lowpass'){if(!ac)return;const s=ac.createBufferSource(),f=ac.createBiquadFilter(),g=ac.createGain(),t=ac.currentTime;s.buffer=noiseBuf;f.type=type;f.frequency.setValueAtTime(f0,t);f.frequency.exponentialRampToValueAtTime(f1,t+d);g.gain.setValueAtTime(vol,t);g.gain.exponentialRampToValueAtTime(.001,t+d);s.connect(f).connect(g).connect(sfxG);s.start(t,Math.random());s.stop(t+d)}
+function roar(d,vol,f0,f1,atk,type='bandpass'){if(!ac)return;const s=ac.createBufferSource(),f=ac.createBiquadFilter(),g=ac.createGain(),t=ac.currentTime;s.buffer=noiseBuf;s.loop=true;f.type=type;f.Q.value=.7;
+  f.frequency.setValueAtTime(f0,t);f.frequency.exponentialRampToValueAtTime(f1,t+d*.6);g.gain.setValueAtTime(.001,t);g.gain.exponentialRampToValueAtTime(vol,t+atk);g.gain.exponentialRampToValueAtTime(.001,t+d);s.connect(f).connect(g).connect(sfxG);s.start(t,Math.random());s.stop(t+d)}
 const SFX={
-  gun:()=>{hiss(.07,.22,3500,500);tone(190,.06,'square',.07,70)},
-  msl:()=>hiss(.7,.3,300,4000,'bandpass'),
+  /* meriam: letusan tajam + dentum + denting mekanis */
+  gun:()=>{hiss(.035,.4,5000,2500,'highpass');hiss(.13,.6,2600,250);tone(150,.11,'square',.2,45);tone(75,.14,'sine',.35,35);tone(1900,.025,'triangle',.07,900)},
+  /* rudal: klik pelepasan, ledakan pendorong, lalu desisan menjauh */
+  msl:()=>{tone(240,.08,'square',.35,90);hiss(.3,.8,1200,100);roar(1.6,1.1,500,3800,.12);roar(1.3,.7,5000,900,.2,'highpass');tone(110,1.1,'sawtooth',.22,420,.06)},
   boom:()=>{hiss(.7,.5,2200,60);tone(90,.5,'sine',.35,30)},
   hit:()=>{hiss(.25,.3,900,80);tone(220,.25,'sawtooth',.14,50)},
   coin:()=>{tone(990,.07,'square',.07);tone(1480,.18,'square',.07,0,.07)},
@@ -355,7 +359,7 @@ const SFX={
 /* mesin + musik latar */
 function audioTick(playing,boost){if(!ac)return;const t=ac.currentTime;
   const set=(p,v,tc=.25)=>p.setTargetAtTime(v,t,tc);
-  set(engG.gain,save.snd&&playing?(boost?.5:.32):0,.15);
+  set(engG.gain,save.snd&&playing?(boost?.36:.22):0,.15);
   if(E){const k=[1,.86,1.12][JETS.indexOf(G.jet)]||1,turb=(boost?2450:1550)*k*(1+(G.vy||0)*.002);
     for(const w of E.whine)set(w.o.frequency,turb*w.k,.6);
     set(E.roar.f.frequency,boost?2200:850);set(E.rumble.g.gain,boost?2:1.2);set(E.jetx.f.frequency,boost?4200:2600,.5);set(E.jetx.g.gain,boost?.32:.16);
