@@ -1,0 +1,325 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no,viewport-fit=cover">
+<title>Jet Senja</title>
+<meta name="claude:search" content="Game jet tempur 3D yang bisa dimainkan di HP atau komputer. Terbang di atas laut senja, tembak drone musuh, ambil cincin, dan hindari menara batu. Kontrol joystick sentuh atau keyboard.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/* layar penuh: kanvas + HUD menumpuk; satu tema senja */
+:root{color-scheme:dark;--ink:#fff4e6;--sky:#241b45;--hot:#ff6a3d;--mint:#5ff2c8;--glass:rgba(20,14,44,.55)}
+html,body{height:100%;margin:0;overflow:hidden;background:var(--sky);color:var(--ink);font:600 14px system-ui,sans-serif;touch-action:none;user-select:none;-webkit-user-select:none}
+body{padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+[hidden]{display:none!important}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
+.hud{position:fixed;left:0;right:0;top:0;display:flex;justify-content:space-between;gap:10px;padding:calc(10px + env(safe-area-inset-top,0px)) max(16px,env(safe-area-inset-right,0px)) 0 max(16px,env(safe-area-inset-left,0px));pointer-events:none;font-variant-numeric:tabular-nums}
+.bar{width:min(34vw,180px);height:10px;border:1px solid var(--ink);border-radius:2px;margin-top:4px}
+.bar i{display:block;height:100%;width:100%;background:var(--mint)}
+#score{font-size:26px;text-align:right;line-height:1}
+button{font:inherit;color:var(--ink);background:var(--glass);border:2px solid var(--ink);touch-action:none;-webkit-tap-highlight-color:transparent}
+button:focus-visible{outline:3px solid var(--mint)}
+.act{position:fixed;border-radius:50%;width:76px;height:76px}
+#fire{right:calc(20px + env(safe-area-inset-right,0px));bottom:calc(24px + env(safe-area-inset-bottom,0px));width:96px;height:96px;background:rgba(255,106,61,.6)}
+#msl{right:calc(128px + env(safe-area-inset-right,0px));bottom:calc(20px + env(safe-area-inset-bottom,0px))}
+#boost{right:calc(30px + env(safe-area-inset-right,0px));bottom:calc(132px + env(safe-area-inset-bottom,0px))}
+#stick,#knob{position:fixed;border-radius:50%;pointer-events:none}
+#stick{width:120px;height:120px;border:2px solid rgba(255,244,230,.6);left:calc(30px + env(safe-area-inset-left,0px));bottom:calc(30px + env(safe-area-inset-bottom,0px))}
+#knob{width:52px;height:52px;background:var(--ink);opacity:.8}
+#menu{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;text-align:center;padding:16px;background:rgba(36,27,69,.6)}
+#menu h1{margin:0;font:italic 900 clamp(38px,11vw,76px)/1 system-ui,sans-serif;letter-spacing:-.02em;text-shadow:4px 4px 0 var(--hot)}
+#menu p{margin:0;max-width:38ch;line-height:1.5}
+#go{font-size:20px;padding:12px 40px;background:var(--hot);border-radius:4px}
+</style>
+<canvas id="c"></canvas>
+<div class="hud">
+  <div>ARMOR<div class="bar"><i id="hp"></i></div><div id="info" style="margin-top:6px"></div></div>
+  <div><div id="score">0</div><div id="best" style="text-align:right"></div></div>
+</div>
+<div id="stick"></div><div id="knob"></div>
+<button class="act" id="boost">BOOST</button><button class="act" id="msl">RUDAL</button><button class="act" id="fire">TEMBAK</button>
+<div id="menu">
+  <h1 id="title">JET SENJA</h1>
+  <p id="msg">Geser sisi kiri layar untuk terbang. Tahan TEMBAK, lepas RUDAL untuk mengejar musuh, lewati cincin hijau untuk memulihkan armor.</p>
+  <p>Keyboard: panah/WASD, Spasi, M, Shift.</p>
+  <button id="go">Terbang</button>
+</div>
+<script>
+'use strict';
+const $=id=>document.getElementById(id), cv=$('c');
+const TILE=160, FLOOR=-14;
+const gl=cv.getContext('webgl',{antialias:true,powerPreference:'high-performance'});
+if(!gl){$('msg').textContent='Perangkat ini tidak mendukung WebGL, jadi game tidak bisa dijalankan.';$('go').hidden=true;throw new Error('no webgl')}
+const HP_=gl.getShaderPrecisionFormat(gl.FRAGMENT_SHADER,gl.HIGH_FLOAT).precision?'precision highp float;':'precision mediump float;';
+function program(vs,fs,attrs){const p=gl.createProgram();for(const [t,s] of [[gl.VERTEX_SHADER,vs],[gl.FRAGMENT_SHADER,HP_+fs]]){const o=gl.createShader(t);gl.shaderSource(o,s);gl.compileShader(o);if(!gl.getShaderParameter(o,gl.COMPILE_STATUS))throw new Error(gl.getShaderInfoLog(o));gl.attachShader(p,o)}
+  attrs.forEach((a,i)=>gl.bindAttribLocation(p,i,a));gl.linkProgram(p);if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw new Error(gl.getProgramInfoLog(p));
+  const u={};for(let i=0;i<gl.getProgramParameter(p,gl.ACTIVE_UNIFORMS);i++){const n=gl.getActiveUniform(p,i).name;u[n]=gl.getUniformLocation(p,n)}return{p,u}}
+
+const SUN=(()=>{const v=[-.52,.13,-.84],l=Math.hypot(...v);return v.map(x=>x/l)})();
+const COMMON=`
+uniform sampler2D sky,amb;uniform vec3 sun;
+vec2 skyUV(vec3 d){float e=asin(clamp(d.y,-1.,1.))/1.5708;return vec2(atan(d.x,-d.z)/6.28318+.5,.5+.5*sign(e)*sqrt(abs(e)));}
+vec3 dec(vec4 t){vec3 s=min(t.rgb*t.rgb,vec3(.98));return s/(1.-s);}
+vec3 tone(vec3 c){c*=.65;c=clamp((c*(2.51*c+.03))/(c*(2.43*c+.59)+.14),0.,1.);return pow(c,vec3(1./2.2));}`;
+
+/* langit */
+const SKY=program(`attribute vec2 p;varying vec2 q;void main(){q=p;gl_Position=vec4(p,0.,1.);}`,
+COMMON+`varying vec2 q;uniform vec2 tanF;
+void main(){vec3 d=normalize(vec3(q*tanF,-1.));
+vec3 c=dec(texture2D(sky,skyUV(d)));float m=dot(d,sun);
+c+=vec3(9.,4.6,1.8)*smoothstep(.99935,.9996,m)+vec3(.3,.14,.05)*pow(max(m,0.),500.);
+gl_FragColor=vec4(tone(c),1.);}`,['p']);
+
+/* permukaan: PBR Cook-Torrance (GGX) + triplanar + perspektif udara */
+const PBR=program(`attribute vec3 p,n,c;attribute vec2 m;uniform mat4 VP,M;uniform float water;
+varying vec3 P,L,N,C;varying vec2 mt;
+void main(){vec4 w=M*vec4(p,1.);P=w.xyz;L=p;N=n;C=c;mt=m;gl_Position=VP*w;}`,
+COMMON+`varying vec3 P,L,N,C;varying vec2 mt;
+uniform sampler2D mat;uniform mat3 NM;uniform vec3 eye;uniform float scale,glow,water,time,scroll;
+void main(){
+  vec3 V=eye-P;float dist=length(V);V/=dist;vec3 n,alb;float rough,metal;
+  if(water>.5){
+    vec2 w=vec2(P.x,P.z-scroll);
+    vec4 a=texture2D(mat,w*.035+vec2(time*.02,time*.013)),b=texture2D(mat,w*.011-vec2(time*.008,time*.017));
+    vec2 s=(a.gb+b.gb-1.)*.45;n=normalize(vec3(s.x,1.,s.y));alb=vec3(.008,.035,.055);rough=.12;metal=0.;
+  }else{
+    vec3 nl=normalize(N),k=pow(abs(nl),vec3(4.));k/=k.x+k.y+k.z;
+    vec4 tx=texture2D(mat,L.zy*scale),ty=texture2D(mat,L.xz*scale),tz=texture2D(mat,L.xy*scale);
+    vec4 t=tx*k.x+ty*k.y+tz*k.z;
+    vec3 ax=vec3((tx.gb*2.-1.)+nl.zy,nl.x),ay=vec3((ty.gb*2.-1.)+nl.xz,nl.y),az=vec3((tz.gb*2.-1.)+nl.xy,nl.z);
+    n=normalize(NM*(ax.zyx*k.x+ay.xzy*k.y+az.xyz*k.z));
+    alb=C*(.55+.9*t.r);rough=clamp(t.a*mt.y,.06,1.);metal=mt.x;
+  }
+  if(dot(n,V)<0.)n=normalize(n-2.*dot(n,V)*V);
+  vec3 H=normalize(V+sun);
+  float nl_=max(dot(n,sun),0.),nv=max(dot(n,V),.001),nh=max(dot(n,H),0.),vh=max(dot(V,H),0.);
+  float a2=pow(rough,4.),d=nh*nh*(a2-1.)+1.,D=a2/(3.14159*d*d),kk=(rough+1.)*(rough+1.)/8.;
+  float G=(nl_/(nl_*(1.-kk)+kk))*(nv/(nv*(1.-kk)+kk));
+  vec3 F0=mix(vec3(.04),alb,metal),F=F0+(1.-F0)*pow(1.-vh,5.);
+  vec3 spec=D*G*F/(4.*nl_*nv+.001);
+  vec3 kd=(1.-F)*(1.-metal);
+  vec3 c=(kd*alb/3.14159+spec)*vec3(8.,4.6,2.6)*nl_;
+  c+=alb*(1.-metal*.6)*dec(texture2D(amb,skyUV(n)))*1.3;
+  c+=alb*vec3(.35,.45,.7)*max(dot(n,normalize(vec3(.5,.5,.7))),0.)*.5;
+  vec3 R=reflect(-V,n);R.y=abs(R.y);
+  vec3 env=mix(dec(texture2D(sky,skyUV(R))),dec(texture2D(amb,skyUV(R))),rough);
+  c+=env*(F0+(max(vec3(1.-rough),F0)-F0)*pow(1.-nv,5.));
+  c=mix(c,C*3.,glow);
+  if(glow<.5){
+    vec3 T=exp(-dist*vec3(.0017,.0026,.0040));
+    vec3 h=normalize(vec3(-V.x,.02,-V.z));vec3 air=dec(texture2D(sky,skyUV(h)));
+    c=mix(c*T+air*(1.-T),air,smoothstep(230.,340.,dist));
+  }
+  gl_FragColor=vec4(tone(c),1.);}`,['p','n','c','m']);
+
+/* atmosfer: integrasi hamburan tunggal Rayleigh + Mie, dipanggang sekali ke tekstur */
+function atmosphere(dx,dy,dz){
+  const Re=6360e3,Ra=6420e3,HR=8000,HM=1200,bR=[5.8e-6,13.5e-6,33.1e-6],bM=21e-6,g=.76;
+  const oy=Re+500;const exit=(x,y,z,vx,vy,vz,r)=>{const b=x*vx+y*vy+z*vz,c=x*x+y*y+z*z-r*r;return -b+Math.sqrt(Math.max(0,b*b-c))};
+  const down=Math.max(dy,.004),l=Math.hypot(dx,down,dz);dx/=l;const vy=down/l;dz/=l;
+  const tmax=exit(0,oy,0,dx,vy,dz,Ra),N=20;let odR=0,odM=0,R=[0,0,0],M=[0,0,0],prev=0;
+  for(let i=0;i<N;i++){const t1=tmax*((i+1)/N)**2,ds=t1-prev,t=prev+ds*.5;prev=t1;
+    const x=dx*t,y=oy+vy*t,z=dz*t,h=Math.hypot(x,y,z)-Re,hr=Math.exp(-h/HR)*ds,hm=Math.exp(-h/HM)*ds;odR+=hr;odM+=hm;
+    const sl=exit(x,y,z,...SUN,Ra)/6;let sR=0,sM=0,shade=false;
+    for(let j=0;j<6;j++){const s=sl*(j+.5),sh=Math.hypot(x+SUN[0]*s,y+SUN[1]*s,z+SUN[2]*s)-Re;if(sh<0){shade=true;break}sR+=Math.exp(-sh/HR)*sl;sM+=Math.exp(-sh/HM)*sl}
+    if(shade)continue;
+    for(let c=0;c<3;c++){const a=Math.exp(-(bR[c]*(odR+sR)+bM*1.1*(odM+sM)));R[c]+=hr*a;M[c]+=hm*a}
+  }
+  const mu=dx*SUN[0]+vy*SUN[1]+dz*SUN[2],pR=3/(16*Math.PI)*(1+mu*mu),pM=3/(8*Math.PI)*((1-g*g)*(1+mu*mu))/((2+g*g)*Math.pow(1+g*g-2*g*mu,1.5));
+  return R.map((r,c)=>20*(r*bR[c]*pR+M[c]*bM*pM*.3));
+}
+function texture(unit,w,h,data,repeatT,mip){const t=gl.createTexture();gl.activeTexture(gl.TEXTURE0+unit);gl.bindTexture(gl.TEXTURE_2D,t);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,w,h,0,gl.RGBA,gl.UNSIGNED_BYTE,data);
+  const P=gl.TEXTURE_2D;gl.texParameteri(P,gl.TEXTURE_WRAP_S,gl.REPEAT);gl.texParameteri(P,gl.TEXTURE_WRAP_T,repeatT?gl.REPEAT:gl.CLAMP_TO_EDGE);
+  if(mip){gl.generateMipmap(P);gl.texParameteri(P,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR)}else gl.texParameteri(P,gl.TEXTURE_MIN_FILTER,gl.LINEAR);return t}
+(function bakeSky(){
+  const W=128,H=128,d=new Uint8Array(W*H*4),hdr=[];
+  const enc=c=>Math.round(Math.sqrt(c/(1+c))*255);
+  for(let j=0;j<H;j++){const s=(j+.5)/H*2-1,e=Math.sign(s)*s*s*Math.PI/2;
+    for(let i=0;i<W;i++){const az=((i+.5)/W-.5)*2*Math.PI;let c=atmosphere(Math.cos(e)*Math.sin(az),Math.sin(e),-Math.cos(e)*Math.cos(az));
+      if(e<0){const k=Math.max(.3,1+e*1.5);c=c.map(v=>v*k)}hdr.push(c);d.set([...c.map(enc),255],(j*W+i)*4)}}
+  texture(0,W,H,d,false,false);
+  const a=new Uint8Array(16*8*4);
+  for(let j=0;j<8;j++)for(let i=0;i<16;i++){const s=[0,0,0];for(let y=0;y<16;y++)for(let x=-8;x<16;x++){const c=hdr[(j*16+y)*W+((i*8+x+W)%W)];for(let k=0;k<3;k++)s[k]+=c[k]/384}a.set([...s.map(enc),255],(j*16+i)*4)}
+  texture(1,16,8,a,false,false);
+})();
+
+/* noise periodik, dipakai untuk tekstur, medan, dan batu */
+let seed=1;
+const hash=(x,y)=>{let h=Math.imul(x|0,374761393)+Math.imul(y|0,668265263)+Math.imul(seed,1442695041)|0;h=Math.imul(h^(h>>>13),1274126177);return((h^(h>>>16))>>>0)/4294967295};
+function noise(x,y,px,py){const i=Math.floor(x),j=Math.floor(y),f=x-i,g=y-j,u=f*f*(3-2*f),v=g*g*(3-2*g),X=a=>((a%px)+px)%px,Y=a=>((a%py)+py)%py;
+  const a=hash(X(i),Y(j)),b=hash(X(i+1),Y(j)),c=hash(X(i),Y(j+1)),d=hash(X(i+1),Y(j+1));return a+(b-a)*u+(c-a)*v+(a-b-c+d)*u*v}
+function fbm(x,y,px,py,oct){let s=0,a=.5,f=1;for(let o=0;o<oct;o++){s+=a*noise(x*f,y*f,px*f,py*f);f*=2;a*=.5}return s/(1-a*2)}
+
+/* set tekstur PBR: R=albedo, GB=normal, A=roughness */
+function material(height,shade,rough,bump){const S=256,h=new Float32Array(S*S),d=new Uint8Array(S*S*4);
+  for(let y=0;y<S;y++)for(let x=0;x<S;x++)h[y*S+x]=height(x,y);
+  const at=(x,y)=>h[((y+S)%S)*S+((x+S)%S)];
+  for(let y=0;y<S;y++)for(let x=0;x<S;x++){let nx=(at(x-1,y)-at(x+1,y))*bump,ny=(at(x,y-1)-at(x,y+1))*bump;const l=Math.hypot(nx,ny,1),v=at(x,y);
+    d.set([shade(x,y,v)*255,(nx/l*.5+.5)*255,(ny/l*.5+.5)*255,rough(x,y,v)*255],(y*S+x)*4)}
+  return texture(2,S,S,d,true,true)}
+const seam=(x,y)=>(y%64<2||(x+(y>>6)*40)%96<2)?1:0;
+const TEX={
+  metal:material((x,y)=>-seam(x,y)*.6+((x%16<2&&y%64>5&&y%64<8)?.4:0)+fbm(x/32,y/32,8,8,3)*.12,
+    (x,y)=>(seam(x,y)?.2:.5)+(fbm(x/64,y/16,4,16,3)-.5)*.3,(x,y)=>.3+fbm(x/16,y/16,16,16,3)*.3,1.6),
+  rock:material((x,y)=>{const r=1-Math.abs(fbm(x/32,y/32,8,8,5)*2-1);return r*r+fbm(x/128,y/16,2,16,3)*.6},
+    (x,y,v)=>.15+v*.3+fbm(x/8,y/8,32,32,2)*.25,(x,y,v)=>.95-v*.15,3),
+  water:material((x,y)=>fbm(x/32,y/32,8,8,4),()=>.5,()=>.1,9)};
+
+/* geometri prosedural: vertex = posisi, normal, warna, (metal, pengali roughness) */
+function mesh(v,tex,scale){const b=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(v),gl.STATIC_DRAW);return{b,n:v.length/11,tex,scale}}
+const norm=a=>{const l=Math.hypot(...a)||1;return a.map(x=>x/l)};
+function tri(v,a,b,c,col,m){const u=[0,1,2].map(i=>b[i]-a[i]),w=[0,1,2].map(i=>c[i]-a[i]);
+  const n=norm([u[1]*w[2]-u[2]*w[1],u[2]*w[0]-u[0]*w[2],u[0]*w[1]-u[1]*w[0]]);for(const q of [a,b,c])v.push(...q,...n,...col,...m)}
+/* permukaan parametrik halus: f(u,v) -> titik; u melingkar */
+function surface(v,nu,nv,f,col,m){const e=1e-3;
+  const vert=(u,t)=>{const p=f(u,t),t2=Math.min(1-e,Math.max(e,t)),a=f(u+e,t2),b=f(u-e,t2),c=f(u,t2+e),d=f(u,t2-e),U=[0,1,2].map(i=>a[i]-b[i]),W=[0,1,2].map(i=>c[i]-d[i]);
+    const n=norm([U[1]*W[2]-U[2]*W[1],U[2]*W[0]-U[0]*W[2],U[0]*W[1]-U[1]*W[0]]);return[...p,...n,...(typeof col=='function'?col(p,n):col),...m]};
+  for(let i=0;i<nu;i++)for(let j=0;j<nv;j++){const q=[[i,j],[i+1,j],[i+1,j+1],[i,j+1]].map(([a,b])=>vert(a/nu,b/nv));v.push(...q[0],...q[1],...q[2],...q[0],...q[2],...q[3])}}
+/* pelat tebal dari poligon (sayap, sirip) */
+function slab(v,pts,off,col,m){const A=pts.map(p=>p.map((x,i)=>x+off[i])),B=pts.map(p=>p.map((x,i)=>x-off[i])),n=pts.length;
+  for(let i=1;i<n-1;i++){tri(v,A[0],A[i],A[i+1],col,m);tri(v,B[0],B[i+1],B[i],col,m)}
+  for(let i=0;i<n;i++){const j=(i+1)%n;tri(v,A[i],B[i],B[j],col,m);tri(v,A[i],B[j],A[j],col,m)}}
+function jetMesh(body,wing,glass){const v=[],paint=[.65,1];
+  const prof=[[-3.4,.02],[-2.8,.17],[-2,.32],[-1,.46],[0,.56],[1,.54],[1.7,.42],[2.1,.33]];
+  const r=t=>{const s=t*(prof.length-1),i=Math.min(prof.length-2,Math.floor(s)),f=s-i;return[0,1].map(k=>prof[i][k]+(prof[i+1][k]-prof[i][k])*f)};
+  surface(v,18,14,(u,t)=>{const [z,q]=r(t),a=u*6.28319;return[Math.cos(a)*q*1.15,Math.sin(a)*q*.8,z]},body,paint);
+  surface(v,12,8,(u,t)=>{const a=u*6.28319,q=Math.sin(Math.PI*t)*.29;return[Math.cos(a)*q,.36+Math.sin(a)*q*1.1,-1.9+t*2]},glass,[1,.18]);
+  surface(v,14,2,(u,t)=>{const a=u*6.28319,q=.33-.07*t;return[Math.cos(a)*q,Math.sin(a)*q*.85,2.05+t*.35]},[.08,.07,.07],[1,.9]);
+  for(const s of [-1,1]){
+    slab(v,[[s*.4,0,-1],[s*2.8,-.05,1],[s*2.8,-.05,1.5],[s*.4,0,1.5]],[0,.05,0],body,paint);
+    slab(v,[[s*2.2,0,.55],[s*2.8,-.05,1],[s*2.8,-.05,1.5],[s*2.2,0,1.5]],[0,.065,0],wing,[.3,1]);
+    slab(v,[[s*.35,0,1.4],[s*1.45,0,2.3],[s*1.45,0,2.7],[s*.3,0,2.3]],[0,.04,0],wing,[.3,1]);
+    slab(v,[[s*.3,.25,.7],[s*.78,1.35,2],[s*.82,1.35,2.45],[s*.34,.25,2]],[.035,0,0],body,paint);
+    surface(v,10,4,(u,t)=>{const a=u*6.28319,q=.12*Math.sin(Math.PI*(t*.9+.05));return[s*2.83+Math.cos(a)*q,-.05+Math.sin(a)*q,.3+t*1.6]},[.7,.7,.72],[.8,.8]);
+  }
+  return mesh(v,TEX.metal,.45)}
+function blob(col,m){const v=[];surface(v,8,6,(u,t)=>{const a=u*6.28319,b=(t-.5)*3.14159;return[Math.cos(a)*Math.cos(b),Math.sin(b),-Math.sin(a)*Math.cos(b)]},col,m);return mesh(v,TEX.metal,.5)}
+let jet,foe,shot,foeShot,flame,spark,mslM,ring,water,land,rocks=[];
+jet=jetMesh([.42,.45,.5],[.75,.12,.04],[.05,.2,.25]);foe=jetMesh([.07,.06,.09],[.4,.015,.1],[.5,.25,.02]);
+shot=blob([1,.8,.25],[0,1]);foeShot=blob([1,.04,.2],[0,1]);flame=blob([1,.3,.04],[0,1]);spark=blob([1,.45,.08],[0,1]);mslM=blob([1,.95,.85],[0,1]);
+{const v=[];surface(v,36,8,(u,t)=>{const a=u*6.28319,b=t*6.28319,q=3.6+.3*Math.cos(b);return[Math.cos(a)*q,Math.sin(a)*q,.3*Math.sin(b)]},[.08,.85,.5],[0,1]);ring=mesh(v,TEX.metal,.3)}
+{const v=[],y=FLOOR;for(const [x0,x1] of [[-48,0],[0,48]]){const q=[[x0,y,60],[x1,y,60],[x1,y,-420],[x0,y,-420]];tri(v,q[0],q[1],q[2],[0,0,0],[0,1]);tri(v,q[0],q[2],q[3],[0,0,0],[0,1])}water=mesh(v,TEX.water,1)}
+
+/* dunia baru dari seed acak setiap permainan */
+function buildWorld(){
+  seed=1+Math.floor(Math.random()*1e9);
+  for(const m of [land,...rocks])if(m)gl.deleteBuffer(m.b);
+  const S=4,X=38,Z=TILE/S;
+  const height=(x,z)=>{const u=z/TILE,edge=Math.min(1,Math.max(0,(Math.abs(x)-30)/45)),r=1-Math.abs(fbm(x/32+20,u*5,512,5,5)*2-1);
+    return FLOOR-3+fbm(x/16,u*10,512,10,3)*2+edge*edge*(3-2*edge)*(6+r*r*r*46)+Math.min(1,edge*4)*3};
+  const vert=(i,k)=>{const x=i*S,z=k*S,y=height(x,z),dx=(height(x+1,z)-height(x-1,z))/2,dz=(height(x,z+1)-height(x,z-1))/2,n=norm([-dx,1,dz]);
+    const h=y-FLOOR,j=fbm(x/9,z/TILE*18,512,18,3);
+    const col=h<1.6?[.3,.21,.12]:h>21+j*9&&n[1]>.55?[.75,.77,.82]:n[1]>.72+(j-.5)*.3?[.045+j*.05,.11,.035]:[.2+j*.12,.13+j*.07,.1+j*.04];
+    return[x,y,-z,...n,...col,0,h>21&&n[1]>.55?.65:1]};
+  const g=[];for(let k=0;k<=Z;k++){g[k]=[];for(let i=-X;i<=X;i++)g[k][i+X]=vert(i,k)}
+  const v=[];for(let k=0;k<Z;k++)for(let i=0;i<2*X;i++){const a=g[k][i],b=g[k][i+1],c=g[k+1][i+1],d=g[k+1][i];v.push(...a,...b,...c,...a,...c,...d)}
+  land=mesh(v,TEX.rock,.09);
+  rocks=[0,1,2,3].map(n=>{const r=[];surface(r,20,22,(u,t)=>{const a=u*6.28319,y=t*17,base=(3.1-t*1.7)*(t>.93?Math.sqrt(Math.max(0,(1-t)/.07)):1);
+      const q=base*(.65+.75*fbm(u*7+n*13,y/3,7,64,4));return[Math.cos(a)*q,y,-Math.sin(a)*q]},p=>{const j=noise(p[1]*.9,n,64,64);return[.24+j*.16,.13+j*.08,.09+j*.05]},[0,1]);return mesh(r,TEX.rock,.18)});
+}
+/* matriks */
+function persp(f,a,n,fr){const t=1/Math.tan(f/2);return[t/a,0,0,0,0,t,0,0,0,0,(fr+n)/(n-fr),-1,0,0,2*fr*n/(n-fr),0]}
+function mul(a,b){const o=new Array(16);for(let c=0;c<4;c++)for(let r=0;r<4;r++)o[c*4+r]=a[r]*b[c*4]+a[4+r]*b[c*4+1]+a[8+r]*b[c*4+2]+a[12+r]*b[c*4+3];return o}
+/* translasi * yaw * pitch * roll * skala */
+function model(x,y,z,yaw=0,pit=0,rol=0,sx=1,sy=sx,sz=sx){
+  const a=Math.cos(yaw),b=Math.sin(yaw),c=Math.cos(pit),d=Math.sin(pit),e=Math.cos(rol),f=Math.sin(rol);
+  return[(a*e+b*d*f)*sx,c*f*sx,(-b*e+a*d*f)*sx,0,(-a*f+b*d*e)*sy,c*e*sy,(b*f+a*d*e)*sy,0,b*c*sz,-d*sz,a*c*sz,0,x,y,z,1]}
+const quad=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,quad);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);
+function draw(m,M,glow=0,wet=0){const u=PBR.u;gl.bindBuffer(gl.ARRAY_BUFFER,m.b);[[3,0],[3,12],[3,24],[2,36]].forEach(([n,o],i)=>{gl.enableVertexAttribArray(i);gl.vertexAttribPointer(i,n,gl.FLOAT,false,44,o)});
+  gl.activeTexture(gl.TEXTURE2);gl.bindTexture(gl.TEXTURE_2D,m.tex);gl.uniformMatrix4fv(u.M,false,M);
+  /* matriks normal: kolom rotasi tanpa skala */
+  const R=[];for(let c=0;c<3;c++){const x=M[c*4],y=M[c*4+1],z=M[c*4+2],l=x*x+y*y+z*z||1;R.push(x/l,y/l,z/l)}
+  gl.uniformMatrix3fv(u.NM,false,R);gl.uniform1f(u.scale,m.scale);gl.uniform1f(u.glow,glow);gl.uniform1f(u.water,wet);gl.drawArrays(gl.TRIANGLES,0,m.n)}
+
+/* suara */
+let ac;
+function beep(f,d,type='square',vol=.05,to=f*.4){if(!ac)return;const o=ac.createOscillator(),g=ac.createGain(),t=ac.currentTime;o.type=type;o.frequency.setValueAtTime(f,t);o.frequency.exponentialRampToValueAtTime(Math.max(20,to),t+d);g.gain.setValueAtTime(vol,t);g.gain.exponentialRampToValueAtTime(.001,t+d);o.connect(g).connect(ac.destination);o.start(t);o.stop(t+d)}
+
+/* keadaan */
+let G, running=false, best=0;
+try{best=+localStorage.getItem('jetsenja')||0}catch(e){}
+function reset(){buildWorld();G={x:0,y:0,vx:0,vy:0,hp:100,score:0,dist:0,t:0,cd:0,mcd:0,inv:0,shots:[],foes:[],eshots:[],fx:[],rings:[],rocks:[],nf:1.5,nr:4,nk:3,shake:0}}
+reset();
+const key={},btn={fire:0,boost:0,msl:0};
+let sx=0,sy=0,pid=null,ox=0,oy=0;
+addEventListener('keydown',e=>{key[e.code]=1;if(/Arrow|Space/.test(e.code)&&running)e.preventDefault()});
+addEventListener('keyup',e=>key[e.code]=0);
+for(const k in btn){const b=$(k);b.addEventListener('pointerdown',e=>{e.preventDefault();btn[k]=1;b.setPointerCapture(e.pointerId)});for(const n of ['pointerup','pointercancel','lostpointercapture'])b.addEventListener(n,()=>btn[k]=0)}
+function knob(dx,dy,cx,cy){$('stick').style.cssText=cx==null?'':`left:${cx-60}px;top:${cy-60}px;bottom:auto`;const r=$('stick').getBoundingClientRect();$('knob').style.left=r.left+34+dx*48+'px';$('knob').style.top=r.top+34+dy*48+'px'}
+cv.addEventListener('pointerdown',e=>{if(pid===null&&e.clientX<innerWidth*.6){pid=e.pointerId;ox=e.clientX;oy=e.clientY;cv.setPointerCapture(pid);knob(0,0,ox,oy)}});
+cv.addEventListener('pointermove',e=>{if(e.pointerId!==pid)return;let dx=(e.clientX-ox)/55,dy=(e.clientY-oy)/55;const l=Math.hypot(dx,dy);if(l>1){dx/=l;dy/=l}sx=dx;sy=dy;knob(dx,dy,ox,oy)});
+for(const n of ['pointerup','pointercancel'])cv.addEventListener(n,e=>{if(e.pointerId===pid){pid=null;sx=sy=0;knob(0,0)}});
+
+function boom(x,y,z,n=14){for(let i=0;i<n&&G.fx.length<90;i++)G.fx.push({x,y,z,vx:(Math.random()-.5)*30,vy:(Math.random()-.5)*30,vz:(Math.random()-.5)*30,l:.7});beep(120,.35,'sawtooth',.12,30)}
+function hurt(d){if(G.inv>0)return;G.hp-=d;G.inv=.8;G.shake=.4;beep(200,.25,'sawtooth',.12,50);try{navigator.vibrate&&navigator.vibrate(60)}catch(e){}if(G.hp<=0)over()}
+function kill(f){f.dead=1;G.score+=100;boom(f.x,f.y,f.z)}
+function over(){running=false;G.hp=0;const rec=G.score>best;if(rec){best=Math.floor(G.score);try{localStorage.setItem('jetsenja',best)}catch(e){}}
+  $('title').textContent='JATUH!';$('msg').textContent=`Skor ${Math.floor(G.score)}. ${rec?'Rekor baru!':'Rekor: '+best}`;$('go').textContent='Terbang lagi';$('menu').hidden=false}
+$('go').onclick=()=>{try{ac=ac||new AudioContext();ac.resume()}catch(e){}reset();running=true;$('menu').hidden=true;$('go').blur()};
+let paused=false;
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&running){running=false;paused=true;for(const k in btn)btn[k]=0;$('title').textContent='JEDA';$('msg').textContent='Permainan dihentikan sementara.';$('go').textContent='Lanjutkan';$('menu').hidden=false;
+  const start=$('go').onclick;$('go').onclick=()=>{paused=false;running=true;$('menu').hidden=true;$('go').onclick=start}}});
+
+function update(dt){
+  const boost=btn.boost||key.ShiftLeft||key.ShiftRight, speed=(boost?95:55)+Math.min(G.t*.3,30);
+  G.t+=dt;G.dist+=speed*dt;G.score+=dt*(boost?20:8);G.cd-=dt;G.mcd-=dt;G.inv-=dt;G.shake=Math.max(0,G.shake-dt);
+  const ix=sx+((key.ArrowRight||key.KeyD)?1:0)-((key.ArrowLeft||key.KeyA)?1:0);
+  const iy=-sy+((key.ArrowUp||key.KeyW)?1:0)-((key.ArrowDown||key.KeyS)?1:0);
+  const k=Math.min(1,dt*8);G.vx+=(Math.max(-1,Math.min(1,ix))*30-G.vx)*k;G.vy+=(Math.max(-1,Math.min(1,iy))*20-G.vy)*k;
+  G.x=Math.max(-26,Math.min(26,G.x+G.vx*dt));G.y=Math.max(-10,Math.min(14,G.y+G.vy*dt));
+  if((btn.fire||key.Space)&&G.cd<=0){G.cd=.12;for(const s of [-1,1])G.shots.push({x:G.x+s*1.6,y:G.y,z:-1});beep(900,.07,'square',.025)}
+  if((btn.msl||key.KeyM)&&G.mcd<=0){const t=G.foes.filter(f=>f.z<-8).sort((a,b)=>b.z-a.z)[0];if(t){G.mcd=2.5;G.shots.push({x:G.x,y:G.y-.6,z:-1,t});beep(300,.4,'sawtooth',.08,900)}}
+  const diff=Math.min(G.t/90,1);
+  if((G.nf-=dt)<=0){G.nf=1.8-diff*1.1;G.foes.push({x:(Math.random()-.5)*44,y:Math.random()*18-6,z:-260,p:Math.random()*6,cd:.6+Math.random()})}
+  if((G.nr-=dt)<=0){G.nr=7;G.rings.push({x:(Math.random()-.5)*36,y:Math.random()*14-4,z:-240})}
+  if((G.nk-=dt)<=0){G.nk=1.6-diff*.8;const h=.8+Math.random()*.8;G.rocks.push({m:Math.random()*4|0,x:Math.random()<.35?G.x:(Math.random()-.5)*52,z:-280,h})}
+  for(const s of G.shots){
+    if(s.t&&!s.t.dead){const dx=s.t.x-s.x,dy=s.t.y-s.y,dz=s.t.z-s.z,l=Math.hypot(dx,dy,dz)||1,v=150*dt;s.x+=dx/l*v;s.y+=dy/l*v;s.z+=dz/l*v}else s.z-=220*dt;
+    for(const f of G.foes)if(!f.dead&&Math.abs(f.x-s.x)<3&&Math.abs(f.y-s.y)<2.2&&Math.abs(f.z-s.z)<5){kill(f);s.dead=1;break}
+  }
+  for(const f of G.foes){f.z+=(speed*.6+15)*dt;f.p+=dt*2;f.x+=Math.sin(f.p)*8*dt;f.cd-=dt;
+    if(f.cd<=0&&f.z<-40&&f.z>-180){f.cd=2.2-diff;const T=-f.z/(speed+45);G.eshots.push({x:f.x,y:f.y,z:f.z,vx:(G.x-f.x)/T,vy:(G.y-f.y)/T})}
+    if(!f.dead&&Math.abs(f.z)<3&&Math.hypot(f.x-G.x,f.y-G.y)<3.2){kill(f);hurt(25)}}
+  for(const e of G.eshots){const z0=e.z;e.z+=(speed+45)*dt;e.x+=e.vx*dt;e.y+=e.vy*dt;if(z0<0&&e.z>=0&&Math.hypot(e.x-G.x,e.y-G.y)<1.8){e.dead=1;hurt(10)}}
+  for(const r of G.rings){const z0=r.z;r.z+=speed*dt;if(z0<0&&r.z>=0&&Math.hypot(r.x-G.x,r.y-G.y)<4.2){r.dead=1;G.score+=250;G.hp=Math.min(100,G.hp+20);beep(500,.3,'triangle',.15,1400)}}
+  for(const r of G.rocks){r.z+=speed*dt;const top=FLOOR+17*r.h;if(Math.abs(r.z)<3&&G.y<top&&Math.abs(r.x-G.x)<(G.y>FLOOR+12*r.h?2:3.4))hurt(30)}
+  for(const p of G.fx){p.x+=p.vx*dt;p.y+=p.vy*dt;p.z+=(p.vz+speed*.5)*dt;p.l-=dt}
+  G.shots=G.shots.filter(s=>!s.dead&&s.z>-280);G.foes=G.foes.filter(f=>!f.dead&&f.z<15);
+  G.eshots=G.eshots.filter(e=>!e.dead&&e.z<15);G.rings=G.rings.filter(r=>!r.dead&&r.z<15);
+  G.rocks=G.rocks.filter(r=>r.z<15);G.fx=G.fx.filter(p=>p.l>0);
+}
+function resize(){const d=Math.min(devicePixelRatio||1,1.5)*quality,w=Math.round(innerWidth*d),h=Math.round(innerHeight*d);if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h;gl.viewport(0,0,w,h);knob(0,0)}}
+let last=performance.now(),idle=0,hudT=0,quality=1,ft=0,fn=0,clock=0;
+function frame(now){
+  const raw=(now-last)/1000,dt=Math.min(raw,.05);last=now;clock+=dt;
+  /* resolusi adaptif: turunkan kalau frame lambat */
+  if(raw<.5){ft+=raw;fn++}if(ft>1.5){const avg=ft/fn;if(avg>.022)quality=Math.max(.55,quality-.15);else if(avg<.0175)quality=Math.min(1,quality+.05);ft=fn=0}
+  resize();
+  if(running)update(dt);else if(!paused){idle+=dt;G.dist+=30*dt}
+  const asp=cv.width/cv.height, fov=asp<1?1.45:1.05, sh_=G.shake*1.5, tf=Math.tan(fov/2);
+  const cx=G.x*.7+(Math.random()-.5)*sh_, cy=G.y*.7+4+(Math.random()-.5)*sh_;
+  gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+  gl.useProgram(SKY.p);gl.disable(gl.DEPTH_TEST);for(let i=1;i<4;i++)gl.disableVertexAttribArray(i);
+  gl.bindBuffer(gl.ARRAY_BUFFER,quad);gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,2,gl.FLOAT,false,0,0);
+  gl.uniform1i(SKY.u.sky,0);gl.uniform3fv(SKY.u.sun,SUN);gl.uniform2f(SKY.u.tanF,tf*asp,tf);gl.drawArrays(gl.TRIANGLES,0,3);
+  gl.useProgram(PBR.p);gl.enable(gl.DEPTH_TEST);const u=PBR.u;
+  gl.uniform1i(u.sky,0);gl.uniform1i(u.amb,1);gl.uniform1i(u.mat,2);gl.uniform3fv(u.sun,SUN);gl.uniform3f(u.eye,cx,cy,13);
+  gl.uniform1f(u.time,clock);gl.uniform1f(u.scroll,G.dist%5000);
+  gl.uniformMatrix4fv(u.VP,false,mul(persp(fov,asp,.5,800),model(-cx,-cy,-13)));
+  const off=G.dist%TILE;for(let i=0;i<3;i++)draw(land,model(0,0,off+TILE*.5-i*TILE));
+  draw(water,model(0,0,0),0,1);
+  for(const r of G.rocks)draw(rocks[r.m],model(r.x,FLOOR,r.z,0,0,0,1,r.h,1));
+  for(const r of G.rings)draw(ring,model(r.x,r.y,r.z),1);
+  for(const f of G.foes)draw(foe,model(f.x,f.y,f.z,Math.PI,0,Math.sin(f.p)*.5,1.3));
+  for(const s of G.shots)draw(s.t?mslM:shot,model(s.x,s.y,s.z,0,0,0,s.t?.3:.12,s.t?.3:.12,s.t?1.2:1.6),1);
+  for(const e of G.eshots)draw(foeShot,model(e.x,e.y,e.z,0,0,0,.45),1);
+  for(const p of G.fx)draw(spark,model(p.x,p.y,p.z,p.l*9,p.l*7,0,p.l*.6),1);
+  if(running||paused||G.hp>0){
+    const bob=running?0:Math.sin(idle*1.5)*.5;
+    if(G.inv<=0||Math.floor(G.inv*14)%2){
+      const M=model(G.x,G.y+bob,0,-G.vx*.006,G.vy*.014,-G.vx*.028);
+      draw(jet,M);const len=(btn.boost||key.ShiftLeft?1.4:.6)+Math.random()*.3;
+      draw(flame,mul(M,model(0,.08,2+len*.6,0,0,0,.18,.18,len)),1);
+    }
+  }
+  if((hudT+=dt)>.1){hudT=0;$('hp').style.width=Math.max(0,G.hp)+'%';$('hp').style.background=G.hp<35?'var(--hot)':'var(--mint)';$('score').textContent=Math.floor(G.score);$('best').textContent=best?'Rekor '+best:'';$('info').textContent=G.mcd>0?'Rudal mengisi…':'Rudal siap'}
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
